@@ -35,6 +35,15 @@ function getDisplayClass(className: string, subject?: string) {
   return className;
 }
 
+// 同じ時限に複数の担当があると "/" 区切りで届くので、1件ずつ変換して改行で並べる
+function lines(values: string[]) {
+  return [...new Set(values.filter(Boolean))].join("\n");
+}
+
+function convert(fn: (c: string, s: string) => string, classNames: string, subjects: string) {
+  return lines(classNames.split("/").flatMap((c) => subjects.split("/").map((sub) => fn(c, sub))));
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -149,25 +158,25 @@ serve(async (req) => {
         if (isLunch) {
           worksheet.mergeCells(rowS, col, rowS, col + 1);
           const cellClass = worksheet.getCell(rowS, col);
-          cellClass.value = getDisplayClass(cls, sub);
+          cellClass.value = convert(getDisplayClass, cls, sub);
           cellClass.font = { name: "Yu Gothic" };
-          cellClass.alignment = { horizontal: "center", vertical: "middle" };
+          cellClass.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
         } else {
           const cellClass = worksheet.getCell(rowS, col);
-          cellClass.value = getDisplayClass(cls, sub);
+          cellClass.value = convert(getDisplayClass, cls, sub);
           cellClass.font = { name: "Yu Gothic" };
-          cellClass.alignment = { horizontal: "center", vertical: "middle" };
+          cellClass.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
 
           const cellSub = worksheet.getCell(rowS, col + 1);
-          cellSub.value = sub;
+          cellSub.value = lines(sub.split("/"));
           cellSub.font = { bold: true, name: "Yu Gothic" };
-          cellSub.alignment = { horizontal: "center", vertical: "middle" };
+          cellSub.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
 
           worksheet.mergeCells(rowS + 1, col, rowS + 1, col + 1);
           const cellPlace = worksheet.getCell(rowS + 1, col);
-          cellPlace.value = getPlace(cls, sub);
+          cellPlace.value = convert(getPlace, cls, sub);
           cellPlace.font = { size: 9, color: { argb: "FF595959" }, name: "Yu Gothic" };
-          cellPlace.alignment = { horizontal: "center", vertical: "middle" };
+          cellPlace.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
         }
       }
     });

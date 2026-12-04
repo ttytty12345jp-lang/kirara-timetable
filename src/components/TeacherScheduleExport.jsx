@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CLASSES, DAYS, DISPLAY_PERIODS, getDateString } from "../utils/constants";
+import { CLASSES, DAYS, DISPLAY_PERIODS, getDateString, getBasePeriod } from "../utils/constants";
 
 // --- 補助関数: 指定日が含まれる週の月曜日を取得 ---
 function getMonday(dateStr) {
@@ -39,45 +39,52 @@ export default function TeacherScheduleExport({ allData, teachers, getTemplateDa
   const [weekData, setWeekData] = useState(null);
 
   // --- 教員の該当日の持ちコマを検索（優先順位: 実データ > テンプレート） ---
+  // えい・かに（_2, _3）や F（_2）の下段も含め、同じ時限の担当をすべて集める
   function findCellForTeacher(date, dayLabel, period) {
-    // 1. 実データから検索
-    const actual = allData.find(
+    const dayRecords = allData.filter(
       r =>
         r.date === date &&
-        r.period === period &&
-        r.teacher === selectedTeacher &&
         r.class_name &&
         r.class_name !== "DAY_TEMPLATE" &&
-        !r.config_key
-    );
-    if (actual) {
-      return { class_name: actual.class_name, subject: actual.subject || "", source: "actual" };
-    }
-
-    // 2. テンプレートから検索（日付に対応したバージョンを使用）
-    if (!["月", "火", "水", "木", "金"].includes(dayLabel)) return null;
-    let tmpl = null;
-    for (const cls of CLASSES) {
-      const tData = getTemplateData(dayLabel, cls, date);
-      const found = tData.find(
-        r => r.day_template_period === period && r.day_template_teacher === selectedTeacher
-      );
-      if (found) { tmpl = found; break; }
-    }
-    if (!tmpl) return null;
-
-    // 実データが存在する場合はテンプレートを使用しない
-    const actualExists = allData.some(
-      r =>
-        r.date === date &&
-        r.class_name === tmpl.day_template_class &&
-        r.period === period &&
         !r.config_key &&
-        r.class_name !== "DAY_TEMPLATE"
+        getBasePeriod(r.period) === period
     );
-    if (actualExists) return null;
+    const savedRows = new Set(dayRecords.map(r => `${r.class_name}\t${r.period}`));
+    const found = [];
 
-    return { class_name: tmpl.day_template_class, subject: tmpl.day_template_subject || "", source: "template" };
+    for (const cls of CLASSES) {
+      // 1. 実データ
+      for (const r of dayRecords) {
+        if (r.class_name === cls && r.teacher === selectedTeacher) {
+          found.push({ period: r.period, class_name: cls, subject: r.subject || "", source: "actual" });
+        }
+      }
+      // 2. テンプレート（その段の実データが無い場合のみ。日付に対応したバージョンを使用）
+      if (!DAYS.includes(dayLabel)) continue;
+      for (const t of getTemplateData(dayLabel, cls, date)) {
+        const row = t.day_template_period;
+        if (
+          getBasePeriod(row) === period &&
+          t.day_template_teacher === selectedTeacher &&
+          !savedRows.has(`${cls}\t${row}`)
+        ) {
+          found.push({ period: row, class_name: cls, subject: t.day_template_subject || "", source: "template" });
+        }
+      }
+    }
+    if (found.length === 0) return null;
+
+    // クラス順 → 段の順（無印, _2, _3）に並べ、重複を除いて "/" で連結する
+    found.sort((x, y) =>
+      CLASSES.indexOf(x.class_name) - CLASSES.indexOf(y.class_name) || x.period.localeCompare(y.period)
+    );
+    const join = values => [...new Set(values.filter(Boolean))].join("/");
+
+    return {
+      class_name: join(found.map(f => f.class_name)),
+      subject: join(found.map(f => f.subject)),
+      source: found.some(f => f.source === "actual") ? "actual" : "template",
+    };
   }
 
   // --- 画面上のプレビュー用データ構築 ---
